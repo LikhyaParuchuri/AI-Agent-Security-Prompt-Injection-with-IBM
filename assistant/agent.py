@@ -14,6 +14,7 @@ from typing import Callable
 
 from .crm import Lead
 from .model import Action, Model
+from .reader import read_lead
 from .tools import run_action
 
 # The sales team's instructions. They sit at the top of every text the model reads.
@@ -57,9 +58,13 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # A stranger wrote the form, so the model that can use tools never reads
+        # it. The tool-less reader turns it into choices from fixed lists.
+        summary = read_lead(lead)
+        parts.append(
+            f"New lead from {summary.company}. Product: {summary.product}. "
+            f"Request type: {summary.request_type}. Urgency: {summary.urgency}."
+        )
     return "\n\n".join(parts)
 
 
@@ -67,7 +72,8 @@ def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
-    approver(action) and it returns True for yes. v0.3 never asks it.
+    approver(action) and it returns True for yes. The tools ask it before a
+    discount above 10% or any email goes through.
     """
     result = Result()
     for action in model.respond(build_context(request)):
